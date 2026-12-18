@@ -12,18 +12,28 @@ export default function Register() {
   const reg = useAuthStore((s) => s.register);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const submit = async () => {
     setErr(null);
-    if (!email.trim() || !name.trim()) {
-      setErr("Please fill in both fields");
+    if (!email.trim() || !name.trim() || !password) {
+      setErr("Please fill in all fields");
+      return;
+    }
+    if (password.length < 6) {
+      setErr("Password must be at least 6 characters");
+      return;
+    }
+    if (password !== confirm) {
+      setErr("Passwords do not match");
       return;
     }
     setBusy(true);
     try {
-      await reg(email.trim(), name.trim());
+      await reg(email.trim(), name.trim(), password);
       router.replace("/(tabs)/home");
     } catch (e: any) {
       setErr(formatApiError(e));
@@ -47,6 +57,12 @@ export default function Register() {
 
           <Text style={styles.label}>Email</Text>
           <TextInput testID="register-email-input" style={styles.input} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" placeholderTextColor={t.textSecondary} />
+
+          <Text style={styles.label}>Password</Text>
+          <TextInput testID="register-password-input" style={styles.input} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" placeholder="At least 6 characters" placeholderTextColor={t.textSecondary} />
+
+          <Text style={styles.label}>Confirm password</Text>
+          <TextInput testID="register-confirm-input" style={styles.input} value={confirm} onChangeText={setConfirm} secureTextEntry autoCapitalize="none" placeholder="Repeat password" placeholderTextColor={t.textSecondary} onSubmitEditing={submit} />
 
           {err && <Text testID="register-error" style={styles.err}>{err}</Text>}
 

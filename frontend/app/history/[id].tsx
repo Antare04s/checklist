@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { lightTheme as t, palette, droneTypeLabel } from "../../src/theme";
@@ -13,7 +13,7 @@ export default function HistoryDetail() {
   const [checklist, setChecklist] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!id) return;
     (async () => {
       try {
@@ -29,7 +29,7 @@ export default function HistoryDetail() {
         setLoading(false);
       }
     })();
-  }, [id]);
+  }, [id]));
 
   if (loading) {
     return (
@@ -56,6 +56,15 @@ export default function HistoryDetail() {
           <Text style={styles.h1} numberOfLines={1}>{checklist?.name ?? "Flight history"}</Text>
           <Text style={styles.sub}>{droneTypeLabel(checklist?.drone_type)} · {logs.length} flights</Text>
         </View>
+        {checklist ? (
+          <TouchableOpacity
+            testID="history-view-qr-btn"
+            onPress={() => router.push(`/checklist/${checklist.id}/qr`)}
+            style={{ padding: 8, marginLeft: 8, borderRadius: 8, backgroundColor: palette.primary + "10" }}
+          >
+            <MaterialCommunityIcons name="qrcode" size={22} color={palette.primary} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
@@ -71,7 +80,13 @@ export default function HistoryDetail() {
             const total = (log.executions || []).length;
             const dateStr = (log.completed_at || log.created_at || "").slice(0, 10);
             return (
-              <View key={log.id} style={styles.card} testID={`flight-log-${log.id}`}>
+              <TouchableOpacity
+                key={log.id}
+                style={styles.card}
+                testID={`flight-log-${log.id}`}
+                activeOpacity={0.7}
+                onPress={() => router.push(`/history/flight/${log.id}`)}
+              >
                 <View style={styles.cardRow}>
                   <View style={[styles.iconBox, { backgroundColor: palette.primary + "15" }]}>
                     <MaterialCommunityIcons name="airplane-takeoff" size={22} color={palette.primary} />
@@ -87,6 +102,10 @@ export default function HistoryDetail() {
                     {log.damage_severity && log.damage_severity !== "none" ? (
                       <View style={[styles.badge, { backgroundColor: palette.danger + "20" }]}>
                         <Text style={[styles.badgeText, { color: palette.danger }]}>{log.damage_severity}</Text>
+                      </View>
+                    ) : failed > 0 ? (
+                      <View style={[styles.badge, { backgroundColor: palette.warning + "25" }]}>
+                        <Text style={[styles.badgeText, { color: palette.warning }]}>{failed} issue{failed === 1 ? "" : "s"}</Text>
                       </View>
                     ) : (
                       <View style={[styles.badge, { backgroundColor: palette.success + "20" }]}>
@@ -119,7 +138,7 @@ export default function HistoryDetail() {
                     <Feather name="clock" size={11} /> {Math.floor(log.flight_duration_seconds / 60)}m {log.flight_duration_seconds % 60}s
                   </Text>
                 ) : null}
-              </View>
+              </TouchableOpacity>
             );
           })
         )}

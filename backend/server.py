@@ -104,11 +104,13 @@ async def get_current_user(request: Request) -> dict:
 # ---------------------------------------------------------------------------
 class RegisterIn(BaseModel):
     email: EmailStr
-    name: str
+    name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=6, max_length=128)
 
 
 class LoginIn(BaseModel):
     email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
 
 class AircraftIn(BaseModel):
     name: str
@@ -123,6 +125,7 @@ class AircraftIn(BaseModel):
 
 
 class ChecklistItemIn(BaseModel):
+    id: Optional[str] = None
     label: str
     is_required: bool = True
     section_heading: Optional[str] = None
@@ -394,14 +397,23 @@ BUILTIN_TEMPLATES = [
 @api.post("/auth/register")
 async def register(body: RegisterIn):
     email = body.email.lower().strip()
-    if await db.users.find_one({"email": email}):
+    existing = await db.users.find_one({"email": email})
+    if existing and existing.get("password_hash"):
         raise HTTPException(status_code=400, detail="Email already registered")
+    if existing:
+        # Legacy account created while login was passwordless: let the owner set a password.
+        await db.users.update_one(
+            {"id": existing["id"]},
+            {"$set": {"password_hash": hash_password(body.password), "name": body.name.strip()}},
+        )
+        user = await db.users.find_one({"id": existing["id"]})
+        return {"access_token": create_token(user["id"], email), "user": serialize(dict(user))}
     user_id = str(uuid.uuid4())
     user_doc = {
         "id": user_id,
         "email": email,
-        "name": body.name,
-        "password_hash": "",
+        "name": body.name.strip(),
+        "password_hash": hash_password(body.password),
         "role": "pilot",
         "subscription_tier": "free",
         "subscription_expiry": None,
@@ -419,9 +431,21 @@ async def login(body: LoginIn):
     email = body.email.lower().strip()
     user = await db.users.find_one({"email": email})
     if not user:
-        raise HTTPException(status_code=404, detail="No account found. Please register first.")
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not user.get("password_hash"):
+        raise HTTPException(
+            status_code=401,
+            detail="This account has no password yet. Use 'Create account' with the same email to set one.",
+        )
+    if not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
     token = create_token(user["id"], email)
     return {"access_token": token, "user": serialize(dict(user))}
+
+
+@api.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return user
 
 # ---------------------------------------------------------------------------
 # Aircraft
@@ -471,7 +495,7 @@ async def list_checklists(user: dict = Depends(get_current_user)):
 @api.get("/checklists/search")
 async def search_checklists(q: str, current_user: dict = Depends(get_current_user)):
     docs = await db.checklists.find(
-        {"user_id": current_user["id"], "name": {"$regex": q, "$options": "i"}}
+        {"user_id": current_user["id"], "name": {"$regex": re.escape(q), "$options": "i"}}
     ).to_list(50)
     out = []
     for d in docs:
@@ -573,7 +597,7 @@ async def update_checklist(checklist_id: str, body: ChecklistIn, user: dict = De
     items = []
     for i, it in enumerate(body.items):
         items.append({
-            "id": str(uuid.uuid4()),
+            "id": it.id or str(uuid.uuid4()),
             "label": it.label,
             "is_required": it.is_required,
             "section_heading": it.section_heading,
@@ -693,6 +717,43 @@ async def stats(user: dict = Depends(get_current_user)):
     checklists = await db.checklists.count_documents({"user_id": user["id"]})
     aircraft = await db.aircraft.count_documents({"user_id": user["id"]})
     return {"flights": flights, "checklists": checklists, "aircraft": aircraft}
+
+
+@api.get("/fleet/overview")
+async def fleet_overview(user: dict = Depends(get_current_user)):
+    """Last known flight location + status for each checklist (one per drone setup)."""
+    checklists = await db.checklists.find({"user_id": user["id"]}).to_list(1000)
+    out = []
+    for cl in checklists:
+        last = await db.flight_logs.find_one(
+            {"user_id": user["id"], "checklist_id": cl["id"]},
+            sort=[("created_at", -1)],
+        )
+        total = await db.flight_logs.count_documents({"user_id": user["id"], "checklist_id": cl["id"]})
+        entry = {
+            "checklist_id": cl["id"],
+            "name": cl.get("name"),
+            "drone_type": cl.get("drone_type"),
+            "drone_photo_url": cl.get("drone_photo_url"),
+            "total_flights": total,
+            "last_flight": None,
+        }
+        if last:
+            failed = sum(1 for e in last.get("executions", []) if e.get("state") == "fail")
+            entry["last_flight"] = {
+                "id": last["id"],
+                "flight_id": last.get("flight_id"),
+                "operator_name": last.get("operator_name"),
+                "location_name": last.get("location_name"),
+                "latitude": last.get("latitude"),
+                "longitude": last.get("longitude"),
+                "damage_severity": last.get("damage_severity", "none"),
+                "failed_items": failed,
+                "completed_at": iso(last["created_at"]) if isinstance(last.get("created_at"), datetime) else last.get("created_at"),
+            }
+        out.append(entry)
+    out.sort(key=lambda e: (e["last_flight"] or {}).get("completed_at") or "", reverse=True)
+    return out
 
 
 @api.get("/")
@@ -825,8 +886,8 @@ async def parse_image(file: UploadFile = File(...), current_user: dict = Depends
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}",
-                headers={"content-type": "application/json"},
+                f"https://generativelanguage.googleapis.com/v1beta/models/{os.environ.get('GEMINI_MODEL', 'gemini-3.5-flash-lite')}:generateContent",
+                headers={"content-type": "application/json", "x-goog-api-key": gemini_key},
                 json={
                     "contents": [{
                         "parts": [
@@ -939,7 +1000,7 @@ async def seed_user(email: str, password: str, name: str, role: str):
         logger.info(f"Seeded user {email}")
     else:
         # ensure password matches env
-        if not verify_password(password, existing["password_hash"]):
+        if not existing.get("password_hash") or not verify_password(password, existing["password_hash"]):
             await db.users.update_one({"email": email}, {"$set": {"password_hash": hash_password(password)}})
         await seed_user_templates(existing["id"])
 

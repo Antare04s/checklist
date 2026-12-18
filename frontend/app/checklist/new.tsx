@@ -10,7 +10,7 @@ import { palette, droneTypeLabel } from "../../src/theme";
 import { useAppTheme, useThemedStyles } from "../../src/themeContext";
 import { api, formatApiError } from "../../src/api";
 
-type Method = "built_in" | "pdf_upload"| "manual";
+type Method = "built_in" | "pdf_upload" | "photo_upload" | "voice" | "manual";
 type DroneType = "multirotor" | "fixed_wing" | "heavy_lift" | "vtol" | "custom";
 type Phase = "preflight" | "inflight" | "postflight";
 
@@ -118,7 +118,7 @@ const TEMPLATES: Record<string, { name: string; type: DroneType; phase: Phase; i
 
 export default function NewChecklist() {
   const { theme: t } = useAppTheme();
-  const styles = useThemedStyles(makeStyles);
+  const styles = useThemedStyles(makeStyles as any) as any;
   const router = useRouter();
   const [step, setStep] = useState<number | "templates" | "pdf" | "photo" | "voice">(1);
   const [method, setMethod] = useState<Method | null>(null);

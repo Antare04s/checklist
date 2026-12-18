@@ -22,6 +22,15 @@ export default function OperatorDetails() {
   const [pinned, setPinned] = useState<{ latitude: number; longitude: number } | null>(null);
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [weatherMode, setWeatherMode] = useState<"auto" | "manual">("manual");
+  const [alert, setAlert] = useState<{ title: string; msg: string } | null>(null);
+
+  const ensureFlightId = () => {
+    if (useFlightDraft.getState().flight_id) return;
+    const today = new Date();
+    const ymd = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
+    const rnd = String(Math.floor(Math.random() * 999) + 1).padStart(3, "0");
+    useFlightDraft.getState().patch({ flight_id: `${ymd}-${rnd}` });
+  };
 
   useEffect(() => {
     // If opened via QR link, fetch checklist from API
@@ -31,6 +40,7 @@ export default function OperatorDetails() {
           const { data } = await api.get(`/checklists/${params.checklist_id}`);
           useFlightDraft.getState().reset();
           useFlightDraft.getState().setChecklist(data);
+          ensureFlightId();
         } catch {
           router.replace("/(tabs)/home");
         } finally {
@@ -39,13 +49,12 @@ export default function OperatorDetails() {
       })();
       return;
     }
-    if (!cl && !params.checklist_id) router.replace("/(tabs)/home");
-    if (!draft.flight_id) {
-      const today = new Date();
-      const ymd = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, "0")}${String(today.getDate()).padStart(2, "0")}`;
-      const rnd = String(Math.floor(Math.random() * 999) + 1).padStart(3, "0");
-      draft.patch({ flight_id: `${ymd}-${rnd}` });
+    if (!cl && !params.checklist_id) {
+      router.replace("/(tabs)/home");
+      return;
     }
+    ensureFlightId();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (loading || !cl) return (
@@ -147,17 +156,17 @@ export default function OperatorDetails() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
           <Text style={styles.sectionTitle}>Operator</Text>
-          <Field label="Pilot in Command *" testID="op-pilot" value={draft.operator_name} onChangeText={(v) => draft.patch({ operator_name: v })} />
-          <Field label="GCS Operator / Ground crew" testID="op-gcs" value={draft.gcs_operator} onChangeText={(v) => draft.patch({ gcs_operator: v })} />
-          <Field label="Flight ID *" testID="op-flightid" value={draft.flight_id} onChangeText={(v) => draft.patch({ flight_id: v })} />
+          <Field label="Pilot in Command *" testID="op-pilot" value={draft.operator_name} onChangeText={(v: string) => draft.patch({ operator_name: v })} />
+          <Field label="GCS Operator / Ground crew" testID="op-gcs" value={draft.gcs_operator} onChangeText={(v: string) => draft.patch({ gcs_operator: v })} />
+          <Field label="Flight ID *" testID="op-flightid" value={draft.flight_id} onChangeText={(v: string) => draft.patch({ flight_id: v })} />
 
           <Text style={styles.sectionTitle}>Aircraft</Text>
           <Field label="Aircraft type (from QR)" value={droneTypeLabel(cl.drone_type)} onChangeText={() => {}} editable={false} />
-          <Field label="Drone serial number" testID="op-serial" value={draft.serial_number_drone || ""} onChangeText={(v) => draft.patch({ serial_number_drone: v })} placeholder="e.g. MR-04" />
-          <Field label="Battery used" testID="op-battery" value={draft.battery_used_label || ""} onChangeText={(v) => draft.patch({ battery_used_label: v })} placeholder="e.g. B-02" />
+          <Field label="Drone serial number" testID="op-serial" value={draft.serial_number_drone || ""} onChangeText={(v: string) => draft.patch({ serial_number_drone: v })} placeholder="e.g. MR-04" />
+          <Field label="Battery used" testID="op-battery" value={draft.battery_used_label || ""} onChangeText={(v: string) => draft.patch({ battery_used_label: v })} placeholder="e.g. B-02" />
 
           <Text style={styles.sectionTitle}>Location</Text>
-          <Field label="Location name" testID="op-location" value={draft.location_name} onChangeText={(v) => draft.patch({ location_name: v })} placeholder="e.g. North field, Site A" />
+          <Field label="Location name" testID="op-location" value={draft.location_name} onChangeText={(v: string) => draft.patch({ location_name: v })} placeholder="e.g. North field, Site A" />
           <MapPicker region={region} onRegionChange={setRegion} onPress={onMapPress} pinned={pinned} height={200} />
           <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
             <TouchableOpacity testID="op-use-gps" style={styles.smallBtn} onPress={useMyLocation}>
@@ -190,16 +199,16 @@ export default function OperatorDetails() {
               <Text style={styles.smallBtnText}>Manual</Text>
             </TouchableOpacity>
           </View>
-          <Field label="Wind speed" testID="op-wind" value={String(draft.wind_speed ?? "")} onChangeText={(v) => draft.patch({ wind_speed: v ? parseFloat(v) : null })} placeholder="m/s" keyboardType="decimal-pad" />
-          <Field label="Wind direction" testID="op-wind-dir" value={draft.wind_direction || ""} onChangeText={(v) => draft.patch({ wind_direction: v })} placeholder="e.g. NW or 315°" />
-          <Field label="Temperature (°C)" testID="op-temp" value={String(draft.temperature ?? "")} onChangeText={(v) => draft.patch({ temperature: v ? parseFloat(v) : null })} keyboardType="decimal-pad" />
-          <Field label="Conditions" testID="op-cond" value={draft.weather_conditions || ""} onChangeText={(v) => draft.patch({ weather_conditions: v })} placeholder="Clear, partly cloudy…" />
+          <NumField label="Wind speed" testID="op-wind" value={draft.wind_speed} onNumber={(n: number | null) => draft.patch({ wind_speed: n })} placeholder="m/s" />
+          <Field label="Wind direction" testID="op-wind-dir" value={draft.wind_direction || ""} onChangeText={(v: string) => draft.patch({ wind_direction: v })} placeholder="e.g. NW or 315°" />
+          <NumField label="Temperature (°C)" testID="op-temp" value={draft.temperature} onNumber={(n: number | null) => draft.patch({ temperature: n })} />
+          <Field label="Conditions" testID="op-cond" value={draft.weather_conditions || ""} onChangeText={(v: string) => draft.patch({ weather_conditions: v })} placeholder="Clear, partly cloudy…" />
 
           <Text style={styles.sectionTitle}>Mission</Text>
-          <Field label="Test objective / mission" testID="op-objective" multiline value={draft.test_objective || ""} onChangeText={(v) => draft.patch({ test_objective: v })} />
-          <Field label="Changes since last flight" testID="op-changes" multiline value={draft.changes_since_last || ""} onChangeText={(v) => draft.patch({ changes_since_last: v })} />
-          <Field label="All up weight (kg)" testID="op-auw" value={String(draft.all_up_weight ?? "")} onChangeText={(v) => draft.patch({ all_up_weight: v ? parseFloat(v) : null })} keyboardType="decimal-pad" />
-          <Field label="Payload description" testID="op-payload" value={draft.payload_description || ""} onChangeText={(v) => draft.patch({ payload_description: v })} />
+          <Field label="Test objective / mission" testID="op-objective" multiline value={draft.test_objective || ""} onChangeText={(v: string) => draft.patch({ test_objective: v })} />
+          <Field label="Changes since last flight" testID="op-changes" multiline value={draft.changes_since_last || ""} onChangeText={(v: string) => draft.patch({ changes_since_last: v })} />
+          <NumField label="All up weight (kg)" testID="op-auw" value={draft.all_up_weight} onNumber={(n: number | null) => draft.patch({ all_up_weight: n })} />
+          <Field label="Payload description" testID="op-payload" value={draft.payload_description || ""} onChangeText={(v: string) => draft.patch({ payload_description: v })} />
         </ScrollView>
 
         <View style={styles.bottomBar}>
@@ -210,6 +219,29 @@ export default function OperatorDetails() {
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+// Keeps the raw text locally so partial decimals like "3." can be typed.
+function NumField({ value, onNumber, ...rest }: any) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  useEffect(() => {
+    const parsed = text === "" ? null : parseFloat(text);
+    if (value !== parsed && !(value == null && parsed == null)) setText(value == null ? "" : String(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <Field
+      {...rest}
+      value={text}
+      keyboardType="decimal-pad"
+      onChangeText={(v: string) => {
+        const clean = v.replace(",", ".");
+        setText(clean);
+        const n = parseFloat(clean);
+        onNumber(clean === "" || isNaN(n) ? null : n);
+      }}
+    />
   );
 }
 

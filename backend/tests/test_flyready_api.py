@@ -84,7 +84,7 @@ class TestAuth:
 
     def test_register_duplicate(self, session):
         r = session.post(f"{API}/auth/register",
-                         json={"email": PILOT["email"], "password": "x", "name": "x"})
+                         json={"email": PILOT["email"], "password": "Another@123", "name": "x"})
         assert r.status_code == 400
 
 
